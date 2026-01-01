@@ -5,6 +5,7 @@ import 'package:audioplayers/audioplayers.dart';
 
 void main() => runApp(const MaterialApp(home: GirisEkrani(), debugShowCheckedModeBanner: false));
 
+// --- GİRİŞ EKRANI ---
 class GirisEkrani extends StatelessWidget {
   const GirisEkrani({super.key});
 
@@ -36,18 +37,13 @@ class GirisEkrani extends StatelessWidget {
                       backgroundColor: Colors.orangeAccent,
                       foregroundColor: Colors.white,
                       elevation: 8,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
-                      ),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
                     ),
                     onPressed: () => Navigator.push(
                       context,
-                      MaterialPageRoute(builder: (context) => const OyunEkrani()),
+                      MaterialPageRoute(builder: (context) => const BolumSecmeEkrani()),
                     ),
-                    child: const Text(
-                      "BAŞLA",
-                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                    ),
+                    child: const Text("BAŞLA", style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                   ),
                 ),
               ),
@@ -59,8 +55,43 @@ class GirisEkrani extends StatelessWidget {
   }
 }
 
+// --- BÖLÜM SEÇME EKRANI ---
+class BolumSecmeEkrani extends StatelessWidget {
+  const BolumSecmeEkrani({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.indigo[900],
+      appBar: AppBar(title: const Text("BÖLÜM SEÇİN"), backgroundColor: Colors.deepPurple),
+      body: GridView.builder(
+        padding: const EdgeInsets.all(20),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2, crossAxisSpacing: 15, mainAxisSpacing: 15,
+        ),
+        itemCount: 6,
+        itemBuilder: (context, index) {
+          return ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.orange,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))
+            ),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => OyunEkrani(baslangicBolum: index + 1)),
+            ),
+            child: Text("BÖLÜM ${index + 1}", style: const TextStyle(fontSize: 22, color: Colors.white)),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// --- OYUN EKRANI ---
 class OyunEkrani extends StatefulWidget {
-  const OyunEkrani({super.key});
+  final int baslangicBolum;
+  const OyunEkrani({super.key, required this.baslangicBolum});
   @override
   State<OyunEkrani> createState() => _OyunEkraniState();
 }
@@ -207,7 +238,6 @@ class _OyunEkraniState extends State<OyunEkrani> {
     ],
   };
 
-  int aktifUnite = 1;
   int soruIndex = 0;
   int puan = 0;
   List<Map<String, dynamic>> mevcutSorular = [];
@@ -222,13 +252,12 @@ class _OyunEkraniState extends State<OyunEkrani> {
     super.initState();
     _bgmPlayer = AudioPlayer();
     _confettiController = ConfettiController(duration: const Duration(seconds: 2));
-    uniteYukle(aktifUnite);
+    uniteYukle(widget.baslangicBolum);
     _arkaPlanMuziginiCal();
   }
 
   void _arkaPlanMuziginiCal() async {
     try {
-      // WEB FIX: UrlSource kullanarak tarayıcının yolu bulmasını sağlıyoruz
       await _bgmPlayer.setSource(UrlSource('assets/sounds/arka_plan.mp3'));
       await _bgmPlayer.setReleaseMode(ReleaseMode.loop);
       await _bgmPlayer.setVolume(0.2);
@@ -238,14 +267,37 @@ class _OyunEkraniState extends State<OyunEkrani> {
     }
   }
 
+  // --- KARIŞTIRMA MANTIĞI: %50 Seçilen, %50 Eskiler (Toplam 20 Soru) ---
   void uniteYukle(int no) {
-    mevcutSorular = soruHavuzu[no] ?? [];
-    mevcutSorular.shuffle();
+    List<Map<String, dynamic>> secilenBolumSorulari = List.from(soruHavuzu[no] ?? []);
+    secilenBolumSorulari.shuffle();
+
+    List<Map<String, dynamic>> oncekiBolumSorulari = [];
+    for (int i = 1; i < no; i++) {
+      oncekiBolumSorulari.addAll(soruHavuzu[i] ?? []);
+    }
+    oncekiBolumSorulari.shuffle();
+
+    List<Map<String, dynamic>> harmanlanmisListe = [];
+    int maxSoru = 20;
+
+    for (int i = 0; i < maxSoru; i++) {
+      if (oncekiBolumSorulari.isNotEmpty && Random().nextBool()) {
+        harmanlanmisListe.add(oncekiBolumSorulari.removeAt(0));
+      } else if (secilenBolumSorulari.isNotEmpty) {
+        harmanlanmisListe.add(secilenBolumSorulari.removeAt(0));
+      } else if (oncekiBolumSorulari.isNotEmpty) {
+        harmanlanmisListe.add(oncekiBolumSorulari.removeAt(0));
+      }
+    }
+
+    mevcutSorular = harmanlanmisListe;
     soruIndex = 0;
     soruHazirla();
   }
 
   void soruHazirla() {
+    if (mevcutSorular.isEmpty) return;
     setState(() {
       secilenler.clear();
       kelime = "";
@@ -257,34 +309,58 @@ class _OyunEkraniState extends State<OyunEkrani> {
   void ses(bool dogru) async {
     try {
       String dosya = dogru ? 'dogru.mp3' : 'yanlis.mp3';
-      // WEB FIX: UrlSource ile çift assets hatasını engelliyoruz
       await _efektPlayer.play(UrlSource('assets/sounds/$dosya'));
     } catch (e) {
       debugPrint("Ses Efekti Hatası: $e");
     }
   }
 
-  void _uniteBittiDiyalog(bool oyunBittiMi) {
+  void _bolumBittiDiyalog() {
     _confettiController.play();
+    bool sonBolumMu = widget.baslangicBolum == 6;
+
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        title: Text(oyunBittiMi ? "EFSANESİN!" : "TEBRİKLER!"),
-        content: Text(oyunBittiMi ? "6 Üniteyi de bitirdin. Artık bir Türkçe uzmanısın!" : "Tema $aktifUnite başarıyla tamamlandı."),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Column(
+          children: [
+            Icon(sonBolumMu ? Icons.military_tech : Icons.emoji_events, color: Colors.amber, size: 70),
+            const SizedBox(height: 10),
+            Text(sonBolumMu ? "EFSANEVİ BİTİŞ!" : "TEBRİKLER!", style: const TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Text(
+          sonBolumMu 
+            ? "Tüm üniteleri tamamladın! Belgeni almaya hak kazandın." 
+            : "Bölüm ${widget.baslangicBolum} sorularını bitirdin.\nSonraki bölüme geçebilirsin!",
+          textAlign: TextAlign.center,
+        ),
+        actionsAlignment: MainAxisAlignment.center,
         actions: [
           ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: sonBolumMu ? Colors.indigo : Colors.green,
+              padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 15),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+            ),
             onPressed: () {
               Navigator.pop(context);
-              if (oyunBittiMi) {
+              if (sonBolumMu) {
                 _basariBelgesiGoster();
               } else {
-                setState(() { aktifUnite++; uniteYukle(aktifUnite); });
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(builder: (context) => OyunEkrani(baslangicBolum: widget.baslangicBolum + 1)),
+                );
               }
             },
-            child: Text(oyunBittiMi ? "BELGEMİ GÖR" : "SONRAKİ ÜNİTE"),
-          )
+            child: Text(
+              sonBolumMu ? "BAŞARI BELGESİNİ AL" : "SONRAKİ BÖLÜM",
+              style: const TextStyle(fontSize: 18, color: Colors.white),
+            ),
+          ),
         ],
       ),
     );
@@ -293,27 +369,33 @@ class _OyunEkraniState extends State<OyunEkrani> {
   void _basariBelgesiGoster() {
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (context) => Dialog(
+        insetPadding: const EdgeInsets.all(10),
         backgroundColor: Colors.transparent,
         child: Container(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(30),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.amber, width: 8),
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: Colors.amber, width: 10),
+            boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 20)],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.workspace_premium, size: 100, color: Colors.amber),
-              const Text("BAŞARI BELGESİ", style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.indigo)),
-              const SizedBox(height: 10),
-              const Text("Bu belge,", textAlign: TextAlign.center),
-              const Text("Tüm Türkçe görevlerini başarıyla tamamlayan öğrencimize verilmiştir.", textAlign: TextAlign.center, style: TextStyle(fontStyle: FontStyle.italic)),
+              const Icon(Icons.workspace_premium, size: 120, color: Colors.amber),
+              const Text("BAŞARI BELGESİ", style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.indigo)),
+              const Divider(thickness: 2, color: Colors.amber),
               const SizedBox(height: 20),
-              Text("Toplam Skor: $puan", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              const Text("Tüm Türkçe görevlerini üstün başarıyla tamamlayan öğrencimize takdim edilmiştir.", textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontStyle: FontStyle.italic)),
               const SizedBox(height: 20),
-              ElevatedButton(onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst), child: const Text("ANA MENÜ"))
+              Text("Toplam Skor: $puan", style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 30),
+              ElevatedButton(
+                onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst),
+                child: const Text("ANA MENÜYE DÖN"),
+              )
             ],
           ),
         ),
@@ -331,10 +413,11 @@ class _OyunEkraniState extends State<OyunEkrani> {
 
   @override
   Widget build(BuildContext context) {
+    if (mevcutSorular.isEmpty) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     var s = mevcutSorular[soruIndex];
     return Scaffold(
       backgroundColor: Colors.indigo,
-      appBar: AppBar(title: Text("Puan: $puan"), backgroundColor: Colors.deepPurple, elevation: 0),
+      appBar: AppBar(title: Text("Bölüm ${widget.baslangicBolum} | Puan: $puan"), backgroundColor: Colors.deepPurple),
       body: Stack(
         children: [
           Column(
@@ -402,7 +485,7 @@ class _OyunEkraniState extends State<OyunEkrani> {
           setState(() { soruIndex++; soruHazirla(); });
         });
       } else {
-        _uniteBittiDiyalog(aktifUnite == 6);
+        _bolumBittiDiyalog();
       }
     } else {
       ses(false);
